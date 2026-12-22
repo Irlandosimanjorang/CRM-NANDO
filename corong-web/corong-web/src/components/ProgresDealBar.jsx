@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import * as db from "../lib/db";
 
@@ -148,8 +148,24 @@ function Progres({ tahap, tahapSekarang, pcts, jenis }) {
   );
 }
 
-function KartuDeal({ r }) {
+export function KartuDeal({ r }) {
   const p = r.payload || {};
+  const [membuka, setMembuka] = useState(false);
+  const [pesan, setPesan] = useState("");
+  // Link progres untuk klien (halaman tracking Journey, tanpa login). Jendela dibuka dulu supaya tidak diblokir browser.
+  const bukaLink = async () => {
+    setPesan(""); setMembuka(true);
+    const jendela = window.open("about:blank", "_blank");
+    if (jendela) jendela.opener = null;
+    try {
+      const link = await db.getLeadTrackingLink(r.lead_id);
+      if (link && jendela) jendela.location.href = link;
+      else { jendela?.close(); setPesan(link ? "Pop-up diblokir browser. Izinkan pop-up lalu coba lagi." : "Link progres belum tersedia untuk deal ini."); }
+    } catch (e) {
+      jendela?.close();
+      setPesan("Link belum bisa dibuka. Coba lagi sebentar.");
+    } finally { setMembuka(false); }
+  };
   const nilai = Number(p.nilai) || 0;
   const terbayar = Number(p.terbayar) || 0;
   return (
@@ -157,6 +173,13 @@ function KartuDeal({ r }) {
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="truncate text-[14px] font-medium text-slate-900">{p.judul || p.customer || "Proyek"}</h3>
         <span className="shrink-0 text-[12px] text-slate-500">{p.selesai ? "Selesai" : labelTahap(p.tahap_sekarang)}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <button type="button" onClick={bukaLink} disabled={membuka} aria-label={`Buka link progres ${p.judul || p.customer || "proyek"} di halaman baru`}
+          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-0.5 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+          <ExternalLink size={12} aria-hidden="true" />{membuka ? "Membuka..." : "Link"}
+        </button>
+        {pesan && <span role="alert" className="text-[11.5px] text-red-600">{pesan}</span>}
       </div>
       <div className="mt-2">
         <Progres tahap={p.tahap} tahapSekarang={p.tahap_sekarang} pcts={p.pcts} jenis={p.jenis} />
