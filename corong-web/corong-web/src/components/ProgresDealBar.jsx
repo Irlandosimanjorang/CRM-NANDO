@@ -394,16 +394,23 @@ export default function ProgresDealBar() {
         onClick={(e) => { if (e.detail === 0) setOpen((v) => !v); }}
         aria-expanded={open}
         aria-label={`Buka progres deal, ${berjalanRows.length} berjalan. Seret untuk memindahkan`}
-        title="Progres deal. Seret untuk memindahkan"
+        title={`Progres deal, rata-rata ${rataProgres}%. Seret untuk memindahkan`}
         style={seret ? { left: seret.x, top: seret.y } : { [kiri ? "left" : "right"]: 0, top: `${dock.y * 100}%` }}
-        className={`fixed z-40 flex w-10 touch-none select-none flex-col items-center gap-1.5 bg-slate-900 py-2 text-white shadow-md transition-opacity duration-200 hover:bg-slate-800 ${seret ? "cursor-grabbing rounded-2xl" : kiri ? "cursor-grab rounded-r-2xl" : "cursor-grab rounded-l-2xl"} ${open ? "pointer-events-none opacity-0" : "opacity-100"}`}
+        className={`fixed z-40 flex w-11 touch-none select-none flex-col items-center gap-1 bg-black py-2.5 text-white shadow-md transition-opacity duration-200 hover:bg-neutral-900 ${seret ? "cursor-grabbing rounded-[22px]" : kiri ? "cursor-grab rounded-r-[22px]" : "cursor-grab rounded-l-[22px]"} ${open ? "pointer-events-none opacity-0" : "opacity-100"}`}
       >
-        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-          <circle cx="14" cy="14" r="11" fill="none" stroke="#475569" strokeWidth="3" />
-          <circle cx="14" cy="14" r="11" fill="none" stroke="#67e8f9" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(rataProgres / 100) * 69.1} 69.1`} transform="rotate(-90 14 14)" />
-          <text x="14" y="17.2" textAnchor="middle" fontSize="9" fontWeight="500" fill="#fff">{rataProgres}</text>
+        {!seret && ["bottom-full", "top-full"].map((pos, n) => (
+          <svg key={pos} width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" className={`pointer-events-none absolute ${pos} ${kiri ? "left-0" : "right-0"}`} style={{ transform: `${kiri ? "scaleX(-1) " : ""}${n === 0 ? "scaleY(-1)" : ""}`.trim() || undefined }}>
+            <path d="M0 0 H20 V20 A20 20 0 0 0 0 0 Z" fill="#000" />
+          </svg>
+        ))}
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="11" fill="#2DD4BF" />
+          <ellipse cx="11.5" cy="15" rx="2.7" ry="4.2" fill="#FFF4E2" />
+          <ellipse cx="20.5" cy="15" rx="2.7" ry="4.2" fill="#FFF4E2" />
+          <circle cx="11.5" cy="16.6" r="1.3" fill="#0F3D36" />
+          <circle cx="20.5" cy="16.6" r="1.3" fill="#0F3D36" />
         </svg>
-        <span className="rounded-full bg-white px-1.5 text-[10px] font-medium tabular-nums leading-4 text-slate-900">{berjalanRows.length}</span>
+        <span className="rounded-full bg-white px-1.5 text-[10px] font-medium tabular-nums leading-4 text-black">{berjalanRows.length}</span>
       </button>
     </>
   );
