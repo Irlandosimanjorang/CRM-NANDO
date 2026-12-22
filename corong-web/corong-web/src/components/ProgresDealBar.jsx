@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import * as db from "../lib/db";
@@ -223,6 +223,16 @@ export default function ProgresDealBar() {
   const [galat, setGalat] = useState("");
   const [boleh, setBoleh] = useState(false);
   const [showSelesai, setShowSelesai] = useState(false);
+  // Dock kecil di tepi layar: bisa diseret ke mana saja, lalu menempel ke tepi kiri atau kanan. Posisinya diingat di browser ini.
+  const [dock, setDock] = useState(() => {
+    try {
+      const v = JSON.parse(window.localStorage.getItem("progresDealDock") || "null");
+      if (v && (v.side === "left" || v.side === "right") && Number.isFinite(v.y)) return { side: v.side, y: Math.min(0.9, Math.max(0.02, v.y)) };
+    } catch (_) { /* pakai posisi awal */ }
+    return { side: "right", y: 0.4 };
+  });
+  const [seret, setSeret] = useState(null);
+  const gesek = useRef(null);
 
   useEffect(() => {
     db.getCurrentUserId()
@@ -267,6 +277,41 @@ export default function ProgresDealBar() {
   }, [open]);
 
   const berjalanRows = rows.filter((r) => !r.payload?.selesai);
+  // Rata-rata progres semua deal yang berjalan, untuk cincin di dock.
+  const rataProgres = berjalanRows.length
+    ? Math.round(berjalanRows.reduce((a, r) => {
+        const pc = Array.isArray(r.payload?.pcts) ? r.payload.pcts.map((n) => Number(n) || 0) : [];
+        return a + (pc.length ? pc.reduce((x, y) => x + y, 0) / pc.length : 0);
+      }, 0) / berjalanRows.length)
+    : 0;
+  const kiri = dock.side === "left";
+  const jepit = (n, a, b) => Math.min(b, Math.max(a, n));
+  const mulaiSeret = (e) => {
+    if (e.button !== 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesek.current = { ox: e.clientX - r.left, oy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, w: r.width, h: r.height, geser: false };
+  };
+  const geserDock = (e) => {
+    const g = gesek.current;
+    if (!g) return;
+    if (!g.geser && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 5) return;
+    g.geser = true;
+    setSeret({ x: jepit(e.clientX - g.ox, 0, window.innerWidth - g.w), y: jepit(e.clientY - g.oy, 8, window.innerHeight - g.h - 8) });
+  };
+  const lepasDock = (e) => {
+    const g = gesek.current;
+    gesek.current = null;
+    if (!g) return;
+    if (!g.geser) { setOpen((v) => !v); return; }
+    const next = {
+      side: e.clientX - g.ox + g.w / 2 < window.innerWidth / 2 ? "left" : "right",
+      y: jepit((e.clientY - g.oy) / window.innerHeight, 0.02, 0.9),
+    };
+    setDock(next);
+    setSeret(null);
+    try { window.localStorage.setItem("progresDealDock", JSON.stringify(next)); } catch (_) { /* tidak wajib tersimpan */ }
+  };
   const selesaiRows = rows.filter((r) => !!r.payload?.selesai);
 
   if (!boleh) return null;
@@ -286,7 +331,7 @@ export default function ProgresDealBar() {
         role="dialog"
         aria-label="Progres deal"
         aria-hidden={!open}
-        className={`fixed inset-y-0 right-0 z-50 flex w-[min(92vw,400px)] flex-col border-l border-slate-200 bg-white shadow-xl transition-transform duration-200 ease-out ${open ? "translate-x-0" : "pointer-events-none translate-x-full"}`}
+        className={`fixed inset-y-0 ${kiri ? "left-0 border-r" : "right-0 border-l"} z-50 flex w-[min(92vw,400px)] flex-col border-slate-200 bg-white shadow-xl transition-transform duration-200 ease-out ${open ? "translate-x-0" : kiri ? "pointer-events-none -translate-x-full" : "pointer-events-none translate-x-full"}`}
       >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <div>
@@ -342,13 +387,23 @@ export default function ProgresDealBar() {
 
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onPointerDown={mulaiSeret}
+        onPointerMove={geserDock}
+        onPointerUp={lepasDock}
+        onPointerCancel={() => { gesek.current = null; setSeret(null); }}
+        onClick={(e) => { if (e.detail === 0) setOpen((v) => !v); }}
         aria-expanded={open}
-        aria-label="Buka progres deal"
-        className={`fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-md bg-slate-900 px-1 py-2 text-white shadow-md transition-opacity duration-200 hover:bg-slate-800 ${open ? "pointer-events-none opacity-0" : "opacity-100"}`}
+        aria-label={`Buka progres deal, ${berjalanRows.length} berjalan. Seret untuk memindahkan`}
+        title="Progres deal. Seret untuk memindahkan"
+        style={seret ? { left: seret.x, top: seret.y } : { [kiri ? "left" : "right"]: 0, top: `${dock.y * 100}%` }}
+        className={`fixed z-40 flex w-10 touch-none select-none flex-col items-center gap-1.5 bg-slate-900 py-2 text-white shadow-md transition-opacity duration-200 hover:bg-slate-800 ${seret ? "cursor-grabbing rounded-2xl" : kiri ? "cursor-grab rounded-r-2xl" : "cursor-grab rounded-l-2xl"} ${open ? "pointer-events-none opacity-0" : "opacity-100"}`}
       >
-        <span className="text-[10px] font-medium [writing-mode:vertical-rl] rotate-180">Progres deal</span>
-        <span className="rounded-full bg-white px-1 text-[9px] font-medium tabular-nums leading-4 text-slate-900">{rows.length}</span>
+        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+          <circle cx="14" cy="14" r="11" fill="none" stroke="#475569" strokeWidth="3" />
+          <circle cx="14" cy="14" r="11" fill="none" stroke="#67e8f9" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(rataProgres / 100) * 69.1} 69.1`} transform="rotate(-90 14 14)" />
+          <text x="14" y="17.2" textAnchor="middle" fontSize="9" fontWeight="500" fill="#fff">{rataProgres}</text>
+        </svg>
+        <span className="rounded-full bg-white px-1.5 text-[10px] font-medium tabular-nums leading-4 text-slate-900">{berjalanRows.length}</span>
       </button>
     </>
   );
