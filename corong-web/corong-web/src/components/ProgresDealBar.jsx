@@ -3,7 +3,7 @@ import { ExternalLink, X } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import * as db from "../lib/db";
 
-// Hanya untuk organisasi BSB (PT. Bangun Selaras Bersama). Pengecekan juga ada di RLS database.
+// Dibuka per organisasi lewat tabel progres_deal_org (awalnya hanya BSB, PT. Bangun Selaras Bersama). Pengecekan juga ada di RLS database.
 const ORG_BSB = "43a0f3e6-e4fd-4db1-ba75-26a6a8e8dbc0";
 
 // Tombol mengambang di tab Leads: daftar progres deal milik pengguna yang sedang login (17 Nov 2026).
@@ -228,6 +228,9 @@ export default function ProgresDealBar() {
     db.getCurrentUserId()
       .then(async (uid) => {
         if (!uid) { setBoleh(false); return; }
+        // Organisasi yang boleh melihat panel ditentukan di database (progres_deal_org). Kalau fungsinya belum ada, pakai aturan lama (BSB).
+        const { data: izin, error: galatIzin } = await supabase.rpc("progres_deal_boleh");
+        if (!galatIzin) { setBoleh(izin === true); return; }
         const { data } = await supabase
           .from("organization_members")
           .select("org_id")
