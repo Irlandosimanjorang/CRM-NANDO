@@ -670,7 +670,8 @@ Deno.serve((req) => AI_CTX.run({ req }, async () => {
           { onConflict: "user_id,run_date" }
         );
         await admin.from("advisor_runs").delete().eq("user_id", u.id).lt("run_date", cutoffISO);
-        if (u.email && recs.length > 0) {
+        // Opt-out email per pengguna (23 Des 2026): user_metadata.digest_email_off = true. Digest tetap dibuat, hanya email yang tidak dikirim.
+        if (u.email && recs.length > 0 && u.user_metadata?.digest_email_off !== true) {
           const emailResp = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${RESEND_API_KEY}` },
