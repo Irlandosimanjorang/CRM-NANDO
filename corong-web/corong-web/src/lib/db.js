@@ -1555,6 +1555,14 @@ export async function listChatWaiting() {
   if (error) throw error;
   return data || [];
 }
+// Prospek hot (saklar prospek_chat): percakapan yang sudah menunjukkan niat beli, terbaru dulu.
+export async function listHotConversations() {
+  const orgId = await getMyOrgId();
+  const { data, error } = await supabase.from("lead_conversations").select("id, lead_id, contact_name, contact_phone, platform, hot_at, hot_reason")
+    .eq("org_id", orgId).not("hot_at", "is", null).order("hot_at", { ascending: false }).limit(200);
+  if (error) throw error;
+  return data || [];
+}
 // Percakapan satu lead + pesannya (urut waktu). null bila lead tidak punya percakapan.
 export async function getLeadConversation(leadId) {
   const { data: conv, error } = await supabase.from("lead_conversations").select("*").eq("lead_id", leadId).order("last_message_at", { ascending: false }).limit(1).maybeSingle();

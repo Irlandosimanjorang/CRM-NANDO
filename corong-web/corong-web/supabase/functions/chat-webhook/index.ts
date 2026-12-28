@@ -11,6 +11,7 @@
 // Format payload Cekat belum dipublikasikan lengkap, jadi pembacaannya sengaja longgar (beberapa kemungkinan
 // nama kolom). Setiap payload yang masuk dicatat supaya pembacaan bisa disesuaikan dari data nyata.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { hotReason } from "../_shared/hotLead.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -136,6 +137,50 @@ async function pickAssignee(admin, org) {
   return [...pool].sort((a, b) => (count.get(a.user_id) || 0) - (count.get(b.user_id) || 0))[0].user_id;
 }
 
+async function createLead(admin, org, channel, p, sourceLabel, note) {
+  const { data: stages } = await admin.from("stages").select("key, type, position").eq("org_id", org.id).order("position");
+  const first = (stages || []).find((s) => s.type === "normal") || stages?.[0];
+  const assignee = channel.auto_assign ? await pickAssignee(admin, org) : org.owner_user_id;
+  const leadName = (isPlaceholderName(p.name) ? (p.phone ? `+${p.phone}` : `Kontak ${p.platform || "chat"}`) : p.name).toUpperCase().slice(0, 160);
+  const { data: lead, error: lErr } = await admin.from("leads").insert({
+    user_id: org.owner_user_id, org_id: org.id, assigned_to: assignee, name: leadName, category: "Lainnya", stage_key: first?.key,
+    phone: p.phone ? `+${p.phone}` : "", source: sourceLabel, ad_campaign: p.campaign.slice(0, 200),
+    next_action: "Tindak lanjuti chat masuk", last_contact: wibDate(),
+  }).select("id").single();
+  if (lErr) throw lErr;
+  const first200 = note ? ` Pesan: "${note.slice(0, 200)}"` : "";
+  await admin.from("progress_notes").insert({
+    user_id: org.owner_user_id, org_id: org.id, lead_id: lead.id, note_date: wibDate(),
+    text: `Chat masuk dari ${p.platform || "sosmed"}${p.campaign ? `, kampanye ${p.campaign}` : ""}.${first200}`,
+  });
+  return lead.id;
+}
+
+// Tandai percakapan sebagai prospek hot dan buatkan lead bila belum ada. Dipanggil setelah pesan tersimpan.
+async function markHot(admin, org, channel, conv, p) {
+  const { data: recent } = await admin.from("lead_messages").select("direction, body").eq("conversation_id", conv.id).order("sent_at", { ascending: false }).limit(30);
+  const messages = (recent || []).reverse();
+  const reason = hotReason(messages);
+  if (!reason) return false;
+  // Klaim dulu baru buat lead, supaya dua pesan yang datang bersamaan tidak membuat dua lead.
+  const { data: claimed } = await admin.from("lead_conversations").update({ hot_at: new Date().toISOString(), hot_reason: reason }).eq("id", conv.id).is("hot_at", null).select("id");
+  if (!claimed?.length) return false;
+  if (!conv.lead_id) {
+    const asked = messages.filter((m) => m.direction === "in" && m.body).slice(-3).map((m) => m.body).join(" | ");
+    const person = { ...p, name: conv.contact_name || p.name, phone: p.phone || digits(conv.contact_phone), campaign: conv.campaign || p.campaign, platform: conv.platform || p.platform };
+    const label = person.campaign || p.adId ? (person.platform === "TikTok" ? "TikTok" : "Meta") : (person.platform || "Chat");
+    try {
+      const leadId = await createLead(admin, org, channel, person, label, asked);
+      await admin.from("lead_conversations").update({ lead_id: leadId }).eq("id", conv.id);
+      await admin.from("lead_messages").update({ lead_id: leadId }).eq("conversation_id", conv.id);
+    } catch (e) {
+      await admin.from("lead_conversations").update({ hot_at: null, hot_reason: "" }).eq("id", conv.id);
+      throw e;
+    }
+  }
+  return true;
+}
+
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   const key = url.searchParams.get("k") || req.headers.get("x-webhook-key") || "";
@@ -164,6 +209,8 @@ Deno.serve(async (req) => {
     } catch (e) { console.error("[chat-webhook] gagal mencatat log", String(e)); }
   };
 
+  const hotOnly = org.features?.prospek_chat === true;
+
   try {
     const p = parsePayload(payload);
     if (p.kind === "other") { await log(true, p.event, "Peristiwa diabaikan (bukan pesan atau percakapan)."); return json({ ok: true, ignored: true }); }
@@ -183,24 +230,8 @@ Deno.serve(async (req) => {
         const { data: found } = await admin.from("leads").select("id, phone").eq("org_id", org.id).is("deleted_at", null).ilike("phone", `%${p.phone.slice(-9)}%`).limit(1);
         if (found?.length) leadId = found[0].id;
       }
-      if (!leadId) {
-        const { data: stages } = await admin.from("stages").select("key, type, position").eq("org_id", org.id).order("position");
-        const first = (stages || []).find((s) => s.type === "normal") || stages?.[0];
-        const assignee = channel.auto_assign ? await pickAssignee(admin, org) : org.owner_user_id;
-        const leadName = (isPlaceholderName(p.name) ? (p.phone ? `+${p.phone}` : `Kontak ${p.platform || "chat"}`) : p.name).toUpperCase().slice(0, 160);
-        const { data: lead, error: lErr } = await admin.from("leads").insert({
-          user_id: org.owner_user_id, org_id: org.id, assigned_to: assignee, name: leadName, category: "Lainnya", stage_key: first?.key,
-          phone: p.phone ? `+${p.phone}` : "", source: sourceLabel, ad_campaign: p.campaign.slice(0, 200),
-          next_action: "Tindak lanjuti chat masuk", last_contact: wibDate(),
-        }).select("id").single();
-        if (lErr) throw lErr;
-        leadId = lead.id;
-        const first200 = p.text ? ` Pesan pertama: "${p.text.slice(0, 200)}"` : "";
-        await admin.from("progress_notes").insert({
-          user_id: org.owner_user_id, org_id: org.id, lead_id: leadId, note_date: wibDate(),
-          text: `Chat masuk dari ${p.platform || "sosmed"}${p.campaign ? `, kampanye ${p.campaign}` : ""}.${first200}`,
-        });
-      }
+      // Organisasi prospek_chat: lead baru hanya dibuat saat pelanggan sudah hot (lihat markHot).
+      if (!leadId && !hotOnly) leadId = await createLead(admin, org, channel, p, sourceLabel, p.text);
       const { data: created, error: cErr } = await admin.from("lead_conversations").insert({
         org_id: org.id, lead_id: leadId, channel_id: channel.id, platform: p.platform, contact_key: contactKey,
         contact_name: p.name, contact_phone: p.phone ? `+${p.phone}` : "", campaign: p.campaign, started_at: p.sentAt.toISOString(), last_message_at: p.sentAt.toISOString(),
@@ -241,6 +272,7 @@ Deno.serve(async (req) => {
         if (p.direction === "in") upd.last_inbound_at = p.sentAt.toISOString(); else upd.last_outbound_at = p.sentAt.toISOString();
         await admin.from("lead_conversations").update(upd).eq("id", conv.id);
       }
+      if (!dup && hotOnly && !conv.hot_at) await markHot(admin, org, channel, conv, p);
       await log(true, p.event, dup ? "Pesan sudah pernah diterima (dilewati)." : `Pesan ${p.direction === "in" ? "masuk" : "keluar"} disimpan${isAd ? " (dari iklan)" : ""}.`);
       return json({ ok: true, duplicate: dup });
     }

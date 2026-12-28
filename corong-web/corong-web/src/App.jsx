@@ -20,6 +20,7 @@ import { NextoRobotHead, NextoDarkWordmark } from "./Auth";
 import { hasOrgFeature, OWNER_MONITOR_TABS } from "./lib/orgFeatures";
 import { AiOffContext } from "./lib/aiOff";
 import MonthlyReport from "./components/MonthlyReport";
+import ProspekHot from "./components/ProspekHot";
 import Dashboard from "./tabs/Dashboard";
 import Leads from "./tabs/Leads";
 import SettingsTab from "./tabs/Settings";
@@ -55,7 +56,7 @@ import { getIndustryTemplate, INDUSTRY_TEMPLATES } from "./lib/industryTemplates
 import {
   LayoutDashboard, Users, Trophy, CalendarCheck, Swords, ChevronLeft, ChevronRight,
   Bot, Settings as SettingsIcon, Loader2, LogOut, Users2, Lock, Camera, Mail, Sparkles, ArrowLeft, ShieldCheck,
-  CheckCircle2, XCircle, Info as InfoIcon, Bell, Mic, UserCheck, BarChart3,
+  CheckCircle2, XCircle, Info as InfoIcon, Bell, Mic, UserCheck, BarChart3, Flame,
 } from "lucide-react";
 
 // (Logo lama NextoBadge - segitiga oranye - udah diganti robot NextoRobotHead
@@ -86,6 +87,8 @@ const ADMIN_NAV_ITEM = { key: "adminops", label: "Command Center", short: "AI Op
 // disisipin setelah "Visit & Follow-up". Rekap aktivitas-nya dijaga ulang di
 // RPC get_team_activity (server nolak selain owner/manager Enterprise).
 const TEAM_NAV_ITEM = { key: "team", label: "Team", short: "Team", icon: UserCheck };
+// Tab "Prospek Hot": hanya organisasi dengan saklar prospek_chat, untuk owner dan tim marketing.
+const HOT_NAV_ITEM = { key: "prospekhot", label: "Prospek Hot", short: "Hot", icon: Flame };
 // Tab "Laporan" (9 Okt 2026): laporan bulanan sales (SPH, hot progress, deal, target omzet,
 // kalender deal). Hanya untuk organisasi dengan saklar monthly_report (mis. BSB); owner dan tim.
 const REPORT_NAV_ITEM = { key: "laporan", label: "Report", short: "Report", icon: BarChart3 };
@@ -623,6 +626,7 @@ export default function App() {
     const allowed = new Set([...NAV.map((n) => n.key), "advisor", "industridemo"]);
     if (isEnterprise && canManage) allowed.add(TEAM_NAV_ITEM.key);
     if (hasOrgFeature(org, "monthly_report")) allowed.add(REPORT_NAV_ITEM.key);
+    if (hasOrgFeature(org, "prospek_chat")) allowed.add(HOT_NAV_ITEM.key);
     if (settings?.is_platform_admin) allowed.add(ADMIN_NAV_ITEM.key);
     if (!settings?.is_platform_admin) allowed.delete("komunitas");
     if (!allowed.has(tab) || (monitorOwner && !OWNER_MONITOR_TABS.includes(tab) && !(settings?.is_platform_admin && tab === ADMIN_NAV_ITEM.key))) setTab("dashboard");
@@ -830,10 +834,12 @@ export default function App() {
   // Tab Laporan: semua anggota organisasi. Owner dan manager melihat seluruh tim (plus Iklan dan target);
   // anggota biasa melihat laporan lead miliknya sendiri (aturan akses lead Nexto).
   const reportOn = hasOrgFeature(org, "monthly_report");
+  const hotOn = hasOrgFeature(org, "prospek_chat") && (canManage || myRole === "sales_rep");
   const baseNav = NAV.flatMap((n) => {
     // Tab Nex (komunitas) hanya untuk admin platform (16 Okt 2026, permintaan Nando): akun umum tidak melihatnya.
     if (n.key === "komunitas" && !settings?.is_platform_admin) return [];
     const out = [n];
+    if (n.key === "leads" && hotOn) out.push(HOT_NAV_ITEM);
     if (n.key === "leads" && reportOn) out.push(REPORT_NAV_ITEM);
     if (n.key === "visitfollowup" && isEnterprise && canManage) out.push(TEAM_NAV_ITEM);
     return out;
@@ -1192,6 +1198,11 @@ export default function App() {
                     <PreviewLock locked={isLocked("visitfollowup")} minLevel={TAB_MIN_LEVEL.visitfollowup}>
                       <VisitFollowup leads={isLocked("visitfollowup") ? demo.leads : leads} onEdit={setEditLead} onChanged={reload} onNotify={pushToast} isEnterprise={org?.plan === "enterprise"} myLevel={myLevel} industry={org?.industry} />
                     </PreviewLock>
+                  </div>
+                )}
+                {visitedTabs.has("prospekhot") && hotOn && (
+                  <div style={{ display: effectiveTab === "prospekhot" ? "block" : "none" }}>
+                    <ProspekHot active={effectiveTab === "prospekhot"} leads={leads} members={orgMembers} onOpenLead={setEditLead} />
                   </div>
                 )}
                 {visitedTabs.has("laporan") && reportOn && (

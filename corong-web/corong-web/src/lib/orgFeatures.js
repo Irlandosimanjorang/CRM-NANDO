@@ -21,7 +21,7 @@ export const ORG_FEATURES = [
 ];
 
 // Menu yang tetap tampil untuk owner saat saklar owner_monitor menyala.
-export const OWNER_MONITOR_TABS = ["dashboard", "leads", "laporan", "team", "settings"];
+export const OWNER_MONITOR_TABS = ["dashboard", "prospekhot", "leads", "laporan", "team", "settings"];
 
 // Preset = kumpulan saklar yang diterapkan sekaligus ke satu organisasi (mengganti
 // seluruh saklarnya). Harus sama dengan PRESETS di admin-org-features. Preset
